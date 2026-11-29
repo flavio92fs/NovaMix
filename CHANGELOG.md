@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.21.0-alpha.4 — independent PC/Chat equalizers
+
+- Adds a ten-band stereo parametric equalizer to each stream, independent of the headset model and active while the panel is closed.
+- Adds eight original NovaMix presets, intensity, bypass, automatic gain compensation, draggable vector response graph and advanced peak/shelf frequency/gain/Q controls in Italian and English.
+- Saves current curves automatically and imports/exports bounded, validated, versioned JSON presets without device identifiers or audio.
+- Updates whole profiles atomically, coalesces UI edits and crossfades between filter chains without adding another audio buffer. Retains the final mixer limiter.
+- Replaces the offset runtime icon with centred artwork shared with the executable and tray; includes dedicated 16–256 px Windows icon frames and a reproducible asset generator.
+- Clarifies generic Windows playback/EQ support versus Nova-specific wheel/battery/OLED integration. Other headset hardware controls remain future work.
+- Adds DSP/reference/transition/extreme-parameter, IPC/persistence/import and native UI regression checks.
+
 ## 0.21.0-alpha.3 — keyboard volume follows the selected output
 
 - Suspends keyboard volume interception when the Windows default output is outside the Nova route, so Bluetooth speakers, HDMI and other outputs retain normal Windows volume/mute controls.

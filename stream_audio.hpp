@@ -212,7 +212,7 @@ public:
         check(client->Start(), L"Avvio cuffie");
     }
 
-    void write(SourceBuffer& pc, SourceBuffer& chat, StereoMix& mixer,
+    void write(SourceBuffer& pc, SourceBuffer& chat, StereoMix& mixer, std::array<eq::Processor,2>& equalizers,
                float pcGain, float chatGain, std::array<float, 2>& peaks) {
         UINT32 pending = 0;
         check(client->GetCurrentPadding(&pending), L"Stato dell'uscita cuffie");
@@ -225,6 +225,8 @@ public:
         chat.beginBlock();
         for (UINT32 i = 0; i < frames; ++i) {
             auto a = pc.next(), b = chat.next();
+            equalizers[0].process(a.left,a.right);
+            equalizers[1].process(b.left,b.right);
             peaks[0] = std::max({peaks[0], std::abs(a.left), std::abs(a.right)});
             peaks[1] = std::max({peaks[1], std::abs(b.left), std::abs(b.right)});
             auto sum = mixer.next(a, b, pcGain, chatGain);
@@ -256,6 +258,7 @@ void play(IMMDeviceEnumerator& enumerator, const std::array<std::wstring, 3>& ro
         ~AudioPriority() { if (task) AvRevertMmThreadCharacteristics(task); }
     } priority;
     StereoMix mixer;
+    std::array<eq::Processor,2> equalizers;
     std::array<float, 2> peaks{};
     HANDLE waits[]{stopEvent, output.waitHandle(), audioWake};
     ULONGLONG nextReport = 0;
@@ -266,16 +269,19 @@ void play(IMMDeviceEnumerator& enumerator, const std::array<std::wstring, 3>& ro
         if (result == WAIT_FAILED) check(HRESULT_FROM_WIN32(GetLastError()), L"Attesa WASAPI");
         mix::Levels levels;
         int master;
+        std::array<eq::Config,2> eqSettings;
         {
             std::lock_guard<std::mutex> lock(mutexState);
             if (!shared.wantEnabled) break;
             levels = shared.levels;
             master = shared.master;
+            eqSettings = shared.equalizers;
         }
         if (result != WAIT_OBJECT_0 + 1) continue;
+        for(size_t i=0;i<equalizers.size();++i)equalizers[i].configure(eqSettings[i]);
         pc.drain();
         chat.drain();
-        output.write(*pc.buffer, *chat.buffer, mixer, mix::gain(1, levels.pc, master),
+        output.write(*pc.buffer, *chat.buffer, mixer, equalizers, mix::gain(1, levels.pc, master),
                      mix::gain(1, levels.chat, master), peaks);
         auto now = GetTickCount64();
         if (now >= nextReport) {

@@ -1,22 +1,22 @@
 # NovaMix for Windows
 
-NovaMix is an open-source ChatMix controller for the **SteelSeries Arctis Nova Pro Wireless**. Balance PC audio and chat apps from the headset wheel or the desktop mixer. NovaMix mixes two audio streams and leaves each app’s own Windows volume where you set it.
+NovaMix is an open-source two-stream audio mixer and parametric equalizer for Windows. Balance PC audio and chat apps, play the mix through headphones or speakers, and keep each app’s own Windows volume where you set it. Optional **SteelSeries Arctis Nova Pro Wireless** integration adds headset-wheel control, battery/microphone status and the base OLED display. Hardware controls for other headset models are not implemented yet.
 
-**Native UI preview — 0.21.0-alpha.3:** This branch replaces the Electron panel with a Rust/Iced interface. The native installer contains no Electron, Chromium, Node.js or WebView2 runtime. The tested C++ audio/HID engine is retained for this first migration stage. See [native UI notes](docs/NATIVE-UI.md) for scope, builds and verification.
+**Native UI preview — 0.21.0-alpha.4:** This branch replaces the Electron panel with a Rust/Iced interface. The native installer contains no Electron, Chromium, Node.js or WebView2 runtime. The tested C++ audio/HID engine is retained for this first migration stage. See [native UI notes](docs/NATIVE-UI.md) for scope, builds and verification.
 
 ![NovaMix mixer in English, shown with demo data](docs/mixer.png)
 
 ## Download
 
-Download the **[native Iced preview installer for Windows x64](https://github.com/flavio92fs/NovaMix/releases/download/v0.21.0-alpha.3/NovaMix-Setup-x64.exe)** and its [SHA-256 checksum](https://github.com/flavio92fs/NovaMix/releases/download/v0.21.0-alpha.3/NovaMix-Setup-x64.exe.sha256). The [stable release](https://github.com/flavio92fs/NovaMix/releases/latest) remains available separately.
+Download the **[native Iced preview installer for Windows x64](https://github.com/flavio92fs/NovaMix/releases/download/v0.21.0-alpha.4/NovaMix-Setup-x64.exe)** and its [SHA-256 checksum](https://github.com/flavio92fs/NovaMix/releases/download/v0.21.0-alpha.4/NovaMix-Setup-x64.exe.sha256). The [stable release](https://github.com/flavio92fs/NovaMix/releases/latest) remains available separately.
 
-**Requirements:** Windows 11 x64, an Arctis Nova Pro Wireless base connected by USB for hardware controls, and two distinct Windows playback endpoints to use as input streams. The included wizard is designed for one standard VB-CABLE endpoint and an unused digital output, such as S/PDIF. If your PC has no usable spare digital output, supply another distinct virtual playback endpoint and choose it in **Streams**. The final playback output must be a third endpoint.
+**Requirements:** Windows 11 x64 and two distinct Windows playback endpoints to use as input streams. Playback can use any compatible Windows output; a Nova base connected by USB is only needed for the Nova-specific hardware controls. The included wizard is designed for one standard VB-CABLE endpoint and an unused digital output, such as S/PDIF. If your PC has no usable spare digital output, supply another distinct virtual playback endpoint and choose it in **Streams**. The final playback output must be a third endpoint.
 
 The NovaMix installer is unsigned, so Windows SmartScreen may prompt you. The optional VB-CABLE driver runs through VB-Audio’s own installer and requires administrator approval. To verify the download, run `Get-FileHash .\NovaMix-Setup-x64.exe -Algorithm SHA256` in PowerShell and compare the result with the checksum file.
 
 ## Install and route audio
 
-1. Connect the base by USB. Quit any running NovaMix instance from its tray icon before upgrading. Close any running Audio Setup window as well.
+1. Connect your playback device (and the Nova USB base if using Nova hardware controls). Quit any running NovaMix instance from its tray icon before upgrading. Close any running Audio Setup window as well.
 2. Run **NovaMix Setup**. Leave the VB-CABLE option enabled if you need it, then follow the vendor setup. Restart Windows when the driver is newly installed.
 3. Open **NovaMix Audio Setup** from the Start menu. On Italian systems it may appear as **Configura audio NovaMix**. Select three different endpoints.
 
@@ -28,9 +28,25 @@ The NovaMix installer is unsigned, so Windows SmartScreen may prompt you. The op
 
 4. Optionally rename the stream endpoints **NovaMix PC** and **NovaMix Chat**. The wizard can also hide or restore the optional **CABLE In 16ch** endpoint. Select **Save and open NovaMix**, then **Start audio**. If the wizard cannot select one of your virtual endpoints, open NovaMix from Start and configure all three endpoints in its **Streams** tab.
 5. In **Windows Settings → System → Sound**, set the **PC stream** as your default output. In **Sound → Volume mixer**, set the output for Discord, WhatsApp, Telegram, or any other chat app to the **Chat stream**. If an app has its own audio output setting, select the same Chat endpoint there. Keep your headset microphone selected as the app’s input.
-6. Play something from each group and check the PC and Chat meters in **Streams**. Press the headset wheel to enter ChatMix, then turn it. You can also use the on-screen slider or the **1%** buttons.
+6. Play something from each group and check the PC and Chat meters in **Streams**. Use the on-screen ChatMix slider or **1%** buttons. With supported Nova hardware, press the headset wheel to enter ChatMix, then turn it.
 
 You can use a different playback device, such as Bluetooth speakers. Select **Stop audio**, choose the device in **Streams**, and restart the mixer. To return to direct playback when NovaMix is closed, select your physical output as the Windows default and reset any chat apps that still point to VB-CABLE.
+
+## Equalizer
+
+Open **Equalizer**, select **PC** or **Chat**, and switch that channel from **Bypass** to **On**. Each channel has its own ten-band parametric EQ and retains its settings when the panel is closed or NovaMix restarts. No additional driver is needed.
+
+![NovaMix equalizer with the Music preset, shown with demo data](docs/equalizer.png)
+
+- Choose **Flat, Music, Cinema, Bass, Dialogue, FPS, Natural voice** or **Clear voice**. These are original NovaMix starting curves, not copies of the Sonar preset library. Adapt them to your headphones and the content.
+- **Intensity** blends the filter gains toward flat in dB. **Bypass** compares with unprocessed audio.
+- Drag graph points to change frequency/gain, or enable **Advanced controls** to select a band, its frequency (20 Hz–20 kHz), gain (±12 dB), Q (0.30–10.00) and peak/low-shelf/high-shelf type. Shelves use a fixed monotonic slope. The graph displays the filter curve before automatic gain compensation.
+- **Automatic gain compensation** reduces preamp gain when the curve boosts the signal, preserving headroom. The existing final mixer limiter remains active. Changes use a short crossfade without adding another audio buffer.
+- Give the curve a name and **Export preset** to a versioned JSON file; **Import JSON** loads a validated NovaMix profile into the selected channel. Exports contain the curve and its name, not audio recordings or device identifiers. The current PC/Chat curves are also saved automatically in `streams.ini`.
+
+Set any headset/base EQ to **Flat** to avoid stacking equalizers. Chat EQ affects incoming chat audio, not your microphone. The EQ only processes audio routed through the NovaMix streams; direct playback and an iPhone's direct Bluetooth connection bypass it. Choose **Stop audio → Streams → Play through** to change the final output.
+
+See [equalizer design and validation](docs/EQUALIZER.md) for DSP details and the headset-support boundary.
 
 ## Controls and system tray
 

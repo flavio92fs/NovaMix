@@ -40,6 +40,9 @@ foreach ($package in ($metadata.packages | Sort-Object name,version)) {
     if (!$texts.Count -and $package.name -eq 'svg_fmt' -and $package.license -eq 'MIT/Apache-2.0') {
         $texts = @(Get-Item -LiteralPath (Join-Path $PSScriptRoot 'licenses\svg_fmt-LICENSE'))
     }
+    if (!$texts.Count -and $package.repository -eq 'https://github.com/nical/lyon' -and $package.license -eq 'MIT OR Apache-2.0') {
+        $texts = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'licenses') -Filter 'lyon-LICENSE*' -File)
+    }
     if (!$texts.Count) { throw ('Missing upstream license text: ' + $key) }
     $filename = $package.name + '-' + $package.version + '.txt'
     $content = @($key, ('SPDX: ' + $package.license), ('Source: ' + $package.repository), '')

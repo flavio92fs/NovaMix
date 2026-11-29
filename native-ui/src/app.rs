@@ -94,13 +94,14 @@ impl Launch {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Tab {
+pub(crate) enum Tab {
     Mixer,
+    Equalizer,
     Streams,
     Settings,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Language {
+pub(crate) enum Language {
     Italian,
     English,
 }
@@ -113,14 +114,35 @@ impl std::fmt::Display for Language {
         })
     }
 }
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct EqChoice {
+    id: i32,
+    label: String,
+}
+impl std::fmt::Display for EqChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.label)
+    }
+}
 #[derive(Debug, Clone)]
-enum Message {
+pub(crate) enum Message {
     Tick,
     WindowOpened(window::Id),
     WindowConfigured(bool),
     BenchmarkTick(Instant),
     Tab(Tab),
     Action(&'static str, i32),
+    EqChannel(usize),
+    EqPreset(i32),
+    EqBand(usize),
+    EqField(&'static str, i32),
+    EqPoint(usize, i32, i32),
+    EqAdvanced(bool),
+    EqName(String),
+    EqImport,
+    EqExport,
+    EqLoaded(usize, Result<Option<crate::equalizer::PresetFile>, String>),
+    EqSaved(Result<bool, String>),
     Language(Language),
     Route(usize, Device),
     ColorInput(usize, String),
@@ -133,6 +155,11 @@ enum Message {
 }
 
 struct App {
+    eq_channel: usize,
+    eq_band: usize,
+    eq_advanced: bool,
+    eq_file_busy: bool,
+    eq_name: String,
     benchmark: Option<crate::scroll_bench::Benchmark>,
     state: State,
     worker: Option<Worker>,
@@ -213,6 +240,11 @@ impl App {
         ]
         .map(|value| format!("#{value:06X}"));
         Ok(Self {
+            eq_channel: 0,
+            eq_band: 5,
+            eq_advanced: false,
+            eq_file_busy: false,
+            eq_name: String::new(),
             state,
             worker,
             demo: launch.demo,
@@ -362,6 +394,113 @@ impl App {
                 return operation::scroll_to("page", scrollable::AbsoluteOffset { x: 0.0, y: 0.0 });
             }
             Message::Action(name, value) => self.action(name, value),
+            Message::EqChannel(channel) => {
+                self.eq_channel = channel.min(1);
+                self.eq_name.clear();
+            }
+            Message::EqPreset(id) => {
+                let mut p = self.state.equalizers[self.eq_channel].clone();
+                p.choose(id);
+                self.set_eq(p);
+                self.eq_name.clear();
+            }
+            Message::EqBand(index) => self.eq_band = index.min(9),
+            Message::EqAdvanced(value) => self.eq_advanced = value,
+            Message::EqName(name) => {
+                if name.chars().count() <= 80 && !name.chars().any(char::is_control) {
+                    self.eq_name = name;
+                }
+            }
+            Message::EqField(name, value) => {
+                let mut p = self.state.equalizers[self.eq_channel].clone();
+                match name {
+                    "enabled" => p.enabled = value,
+                    "strength" => p.strength = value,
+                    "autoGain" => p.auto_gain = value,
+                    "hz" => {
+                        p.bands[self.eq_band].hz = value;
+                        p.preset = 0;
+                    }
+                    "gain" => {
+                        p.bands[self.eq_band].gain = value;
+                        p.preset = 0;
+                    }
+                    "q" => {
+                        p.bands[self.eq_band].q = value;
+                        p.preset = 0;
+                    }
+                    "kind" => {
+                        p.bands[self.eq_band].kind = value;
+                        p.preset = 0;
+                    }
+                    _ => (),
+                }
+                self.set_eq(p);
+            }
+            Message::EqPoint(index, hz, gain) => {
+                self.eq_band = index.min(9);
+                let mut p = self.state.equalizers[self.eq_channel].clone();
+                p.bands[self.eq_band].hz = hz;
+                p.bands[self.eq_band].gain = gain;
+                p.preset = 0;
+                self.set_eq(p);
+            }
+            Message::EqImport if !self.eq_file_busy => {
+                self.eq_file_busy = true;
+                let english = self.state.language != 0;
+                let channel = self.eq_channel;
+                return Task::perform(
+                    async move { crate::platform::import_equalizer(english) },
+                    move |r| Message::EqLoaded(channel, r),
+                );
+            }
+            Message::EqExport if !self.eq_file_busy => {
+                self.eq_file_busy = true;
+                let english = self.state.language != 0;
+                let name = if self.eq_name.trim().is_empty() {
+                    self.t("Preset personale", "Custom preset").into()
+                } else {
+                    self.eq_name.clone()
+                };
+                let data = crate::equalizer::PresetFile::new(
+                    name,
+                    self.state.equalizers[self.eq_channel].clone(),
+                );
+                return Task::perform(
+                    async move { crate::platform::export_equalizer(english, data) },
+                    Message::EqSaved,
+                );
+            }
+            Message::EqLoaded(channel, result) => {
+                self.eq_file_busy = false;
+                match result {
+                    Ok(Some(preset)) => {
+                        let previous = self.eq_channel;
+                        self.eq_channel = channel;
+                        self.set_eq(preset.profile);
+                        self.eq_channel = previous;
+                        if channel == self.eq_channel {
+                            self.eq_name = preset.name;
+                        }
+                    }
+                    Ok(None) => (),
+                    Err(error) => self.error = Some(error),
+                }
+            }
+            Message::EqSaved(result) => {
+                self.eq_file_busy = false;
+                match result {
+                    Ok(true) => {
+                        self.toast = Some((
+                            self.t("Preset esportato.", "Preset exported.").into(),
+                            Instant::now(),
+                        ))
+                    }
+                    Ok(false) => (),
+                    Err(error) => self.error = Some(error),
+                }
+            }
+            Message::EqImport | Message::EqExport => (),
             Message::Language(value) => {
                 self.action("language", i32::from(value == Language::English))
             }
@@ -422,6 +561,9 @@ impl App {
                     "settings-battery-it",
                     "settings-en",
                     "mixer-en",
+                    "equalizer-en",
+                    "equalizer-it",
+                    "equalizer-advanced-it",
                 ];
                 if let Some(folder) = &self.capture {
                     if let Err(error) = save_screenshot(
@@ -458,6 +600,23 @@ impl App {
                         );
                     }
                     5 => self.tab = Tab::Mixer,
+                    6 => {
+                        self.tab = Tab::Equalizer;
+                        self.state.equalizers[0].enabled = 1;
+                        self.state.equalizers[0].choose(2);
+                    }
+                    7 => {
+                        self.state.language = 0;
+                    }
+                    8 => {
+                        self.eq_advanced = true;
+                        self.capture_pending = false;
+                        self.capture_at = Instant::now() + Duration::from_millis(500);
+                        return operation::scroll_to(
+                            "page",
+                            scrollable::AbsoluteOffset { x: 0., y: 450. },
+                        );
+                    }
                     _ => (),
                 }
                 self.capture_pending = false;
@@ -514,6 +673,27 @@ impl App {
             }
         }
     }
+    fn set_eq(&mut self, profile: crate::equalizer::Profile) {
+        if !self.connected || !profile.valid() {
+            return;
+        }
+        let revision = self.revision + 1;
+        if let Some(worker) = &self.worker {
+            if !worker.equalizer(self.eq_channel, profile.clone(), revision) {
+                self.error = Some(
+                    self.t(
+                        "Comandi in attesa. Riprova tra un momento.",
+                        "Commands are pending. Try again in a moment.",
+                    )
+                    .into(),
+                );
+                return;
+            }
+        }
+        self.revision = revision;
+        self.error = None;
+        self.state.equalizers[self.eq_channel] = profile;
+    }
     fn view(&self) -> Element<'_, Message> {
         let s = &self.state;
         let active = s.enabled != 0;
@@ -562,10 +742,14 @@ impl App {
             text("●")
                 .color(if s.hid != 0 { self.accent() } else { MUTED })
                 .size(10),
-            text(if s.device.is_empty() {
-                "Arctis Nova Pro Wireless"
+            text(if s.hid != 0 && !s.device.is_empty() {
+                s.device.as_str()
             } else {
-                &s.device
+                s.devices
+                    .iter()
+                    .find(|d| d.number == s.routes[2])
+                    .map(|d| d.name.as_str())
+                    .unwrap_or(self.t("Nessuna uscita selezionata", "No output selected"))
             })
             .size(12)
             .color(MUTED),
@@ -579,6 +763,7 @@ impl App {
         let mut navigation = row![].spacing(6);
         for (tab, label) in [
             (Tab::Mixer, "Mixer"),
+            (Tab::Equalizer, self.t("Equalizzatore", "Equalizer")),
             (Tab::Streams, self.t("Flussi", "Streams")),
             (Tab::Settings, self.t("Preferenze", "Settings")),
         ] {
@@ -602,11 +787,12 @@ impl App {
         }
         if !s.error.is_empty() {
             content = content.push(alert(&s.error));
-        } else if active && !s.hid_error.is_empty() {
+        } else if active && s.physical >= 0 && !s.hid_error.is_empty() {
             content=content.push(alert(self.t("Il mixer funziona, ma il controllo USB richiede una verifica. Esporta la diagnostica dalle Preferenze.","The mixer is running, but USB control needs attention. Export diagnostics from Settings.")));
         }
         let panel = match self.tab {
             Tab::Mixer => self.mixer(),
+            Tab::Equalizer => self.equalizer(),
             Tab::Streams => self.streams(),
             Tab::Settings => self.settings(),
         };
@@ -635,6 +821,260 @@ impl App {
         .height(Fill)
         .width(Fill)
         .into()
+    }
+    fn equalizer(&self) -> Element<'_, Message> {
+        use crate::equalizer::presets;
+        let p = &self.state.equalizers[self.eq_channel];
+        let english = self.state.language != 0;
+        let choices: Vec<EqChoice> = presets()
+            .iter()
+            .map(|x| EqChoice {
+                id: x.id,
+                label: if english { x.en.clone() } else { x.it.clone() },
+            })
+            .collect();
+        let chosen = choices
+            .iter()
+            .find(|x| x.id == p.preset)
+            .cloned()
+            .unwrap_or(EqChoice {
+                id: 0,
+                label: self.t("Personale", "Custom").into(),
+            });
+        let description = presets()
+            .iter()
+            .find(|x| x.id == p.preset)
+            .map(|x| {
+                if english {
+                    x.help_en.as_str()
+                } else {
+                    x.help_it.as_str()
+                }
+            })
+            .unwrap_or(self.t(
+                "La tua curva personale, salvata automaticamente.",
+                "Your custom curve, saved automatically.",
+            ));
+        let mut channels = row![].spacing(8);
+        for (channel, label) in [(0, "PC"), (1, "Chat")] {
+            let selected = channel == self.eq_channel;
+            channels = channels.push(
+                button(text(label).size(14))
+                    .width(Fill)
+                    .padding([10, 16])
+                    .style(move |theme, status| {
+                        if selected {
+                            button::primary(theme, status)
+                        } else {
+                            quiet_button(theme, status)
+                        }
+                    })
+                    .on_press(Message::EqChannel(channel)),
+            );
+        }
+        let header = row![
+            text(self.t("Equalizzatore", "Equalizer")).size(21),
+            Space::new().width(Fill),
+            text(if p.enabled != 0 {
+                self.t("Attivo", "On")
+            } else {
+                self.t("Bypass", "Bypass")
+            })
+            .size(12)
+            .color(MUTED),
+            toggler(p.enabled != 0).size(22).on_toggle_maybe(
+                self.connected
+                    .then_some(|v| Message::EqField("enabled", i32::from(v)))
+            )
+        ]
+        .spacing(12)
+        .align_y(Alignment::Center);
+        let preset = card(
+            column![
+                row![
+                    column![
+                        text("Preset").size(15),
+                        text(description).size(12).color(MUTED)
+                    ]
+                    .spacing(6)
+                    .width(Fill),
+                    pick_list(choices, Some(chosen), |x| Message::EqPreset(x.id))
+                        .width(195)
+                        .padding(10)
+                ]
+                .spacing(18)
+                .align_y(Alignment::Center),
+                self.eq_slider(
+                    self.t("Intensità", "Intensity"),
+                    "strength",
+                    p.strength,
+                    0,
+                    100,
+                    format!("{}%", p.strength),
+                    true
+                ),
+            ]
+            .spacing(20),
+        );
+        let graph = card(
+            column![
+                row![
+                    text(self.t("Risposta in frequenza", "Frequency response")).size(15),
+                    Space::new().width(Fill),
+                    text(self.t(
+                        "Prima della compensazione del volume",
+                        "Before volume compensation"
+                    ))
+                    .size(11)
+                    .color(MUTED)
+                ],
+                iced::widget::canvas(crate::eq_graph::Graph {
+                    profile: p,
+                    selected: self.eq_band,
+                    channel: self.eq_channel,
+                    editable: self.connected && p.strength > 0,
+                    accent: self.accent()
+                })
+                .width(Fill)
+                .height(218),
+                text(self.t(
+                    "Trascina i punti per cambiare frequenza e guadagno.",
+                    "Drag the points to change frequency and gain."
+                ))
+                .size(11)
+                .color(MUTED),
+            ]
+            .spacing(10),
+        );
+        let mut content=column![header,
+            text(self.t("Due curve indipendenti per qualunque uscita: cuffie, altoparlanti o cassa Bluetooth.",
+                "Two independent curves for any output: headphones, speakers or Bluetooth audio.")).size(12).color(MUTED),channels,preset,graph].spacing(16);
+        if self.state.enabled == 0 {
+            content = content.push(
+                text(self.t(
+                    "Le modifiche sono salvate. Avvia l’audio per ascoltare l’equalizzatore.",
+                    "Changes are saved. Start audio to hear the equalizer.",
+                ))
+                .size(12)
+                .color(MUTED),
+            );
+        }
+        let advanced = row![
+            text(self.t("Controlli avanzati", "Advanced controls")).size(14),
+            Space::new().width(Fill),
+            toggler(self.eq_advanced)
+                .size(21)
+                .on_toggle(Message::EqAdvanced)
+        ]
+        .spacing(12)
+        .align_y(Alignment::Center);
+        content = content.push(card(advanced));
+        if self.eq_advanced {
+            let mut bands = row![].spacing(5);
+            for i in 0..10 {
+                let selected = i == self.eq_band;
+                bands = bands.push(
+                    button(
+                        text(format!("{}", i + 1))
+                            .size(12)
+                            .width(Fill)
+                            .align_x(iced::alignment::Horizontal::Center),
+                    )
+                    .width(Fill)
+                    .padding([8, 0])
+                    .style(move |t, s| {
+                        if selected {
+                            button::primary(t, s)
+                        } else {
+                            quiet_button(t, s)
+                        }
+                    })
+                    .on_press(Message::EqBand(i)),
+                );
+            }
+            let b = p.bands[self.eq_band];
+            let filters = vec![
+                EqChoice {
+                    id: 0,
+                    label: self.t("Campana", "Peak").into(),
+                },
+                EqChoice {
+                    id: 1,
+                    label: self.t("Scaffale bassi", "Low shelf").into(),
+                },
+                EqChoice {
+                    id: 2,
+                    label: self.t("Scaffale alti", "High shelf").into(),
+                },
+            ];
+            let selected = filters[b.kind as usize].clone();
+            let frequency_value = ((b.hz as f32 / 20.).log10() / 3. * 3000.).round() as i32;
+            let frequency = row![
+                text(self.t("Frequenza", "Frequency")).size(13),
+                Space::new().width(Fill),
+                text(format!("{} Hz", b.hz)).size(14).color(self.accent())
+            ];
+            let frequency_slider = slider(0..=3000, frequency_value, |v| {
+                Message::EqField("hz", (20. * 1000f32.powf(v as f32 / 3000.)).round() as i32)
+            })
+            .step(1)
+            .height(20);
+            content=content.push(card(column![bands,
+                row![text(format!("{} {}",self.t("Banda","Band"),self.eq_band+1)).size(16),Space::new().width(Fill),
+                    pick_list(filters,Some(selected),|x|Message::EqField("kind",x.id)).width(170).padding(8)].align_y(Alignment::Center),
+                column![frequency,frequency_slider].spacing(8),
+                self.eq_slider(self.t("Guadagno","Gain"),"gain",b.gain,-120,120,format!("{:+.1} dB",b.gain as f32/10.),true),
+                self.eq_slider(self.t("Ampiezza (Q)","Bandwidth (Q)"),"q",b.q,30,1000,format!("{:.2}",b.q as f32/100.),b.kind==0),
+                text(self.t("Q basso = intervento ampio; Q alto = intervento mirato. Gli scaffali hanno pendenza fissa.",
+                    "Low Q = a broad adjustment; high Q = a narrow one. Shelves use a fixed slope.")).size(11).color(MUTED),
+            ].spacing(18)));
+        }
+        content=content.push(card(column![
+            row![column![text(self.t("Compensazione automatica","Automatic gain compensation")).size(14),
+                text(self.t("Riduce il guadagno quando la curva amplifica il segnale, per mantenere margine.",
+                    "Reduces gain when the curve boosts the signal, to preserve headroom.")).size(11).color(MUTED)].spacing(6).width(Fill),
+                toggler(p.auto_gain!=0).size(21).on_toggle_maybe(self.connected.then_some(|v|Message::EqField("autoGain",i32::from(v))))].spacing(18).align_y(Alignment::Center),
+            horizontal_rule(1),
+            text_input(self.t("Nome del preset personale","Custom preset name"),&self.eq_name).on_input(Message::EqName).padding(10),
+            row![button(text(self.t("Importa JSON","Import JSON")).size(12)).style(quiet_button).padding([9,14])
+                .on_press_maybe((self.connected && !self.eq_file_busy).then_some(Message::EqImport)),
+                button(text(self.t("Esporta preset","Export preset")).size(12)).style(quiet_button).padding([9,14])
+                .on_press_maybe((!self.eq_file_busy).then_some(Message::EqExport)),Space::new().width(Fill),
+                button(text(self.t("Azzera curva","Reset curve")).size(12)).style(quiet_button).padding([9,14])
+                .on_press_maybe(self.connected.then_some(Message::EqPreset(1)))].spacing(8),
+            text(self.t("Preset NovaMix originali. Per evitare una doppia equalizzazione, imposta su Flat l’EQ della base o delle cuffie.",
+                "Original NovaMix presets. Set the base or headset EQ to Flat to avoid stacking equalizers.")).size(11).color(MUTED),
+            text(self.t("L’EQ Chat modifica le voci che ascolti, non il tuo microfono. Il suono deve passare nei flussi NovaMix.",
+                "Chat EQ changes the voices you hear, not your microphone. Audio must pass through the NovaMix streams.")).size(11).color(MUTED),
+        ].spacing(15)));
+        content.into()
+    }
+    fn eq_slider<'a>(
+        &'a self,
+        label: &'static str,
+        field: &'static str,
+        value: i32,
+        min: i32,
+        max: i32,
+        formatted: String,
+        enabled: bool,
+    ) -> Element<'a, Message> {
+        let mut content = column![row![
+            text(label).size(13),
+            Space::new().width(Fill),
+            text(formatted).size(14).color(self.accent())
+        ]]
+        .spacing(8);
+        if enabled && self.connected {
+            content = content.push(
+                slider(min..=max, value, move |v| Message::EqField(field, v))
+                    .step(1)
+                    .height(20),
+            );
+        } else {
+            content = content.push(progress_bar(min as f32..=max as f32, value as f32).girth(3));
+        }
+        content.into()
     }
     fn mixer(&self) -> Element<'_, Message> {
         let s = &self.state;
@@ -1229,30 +1669,18 @@ fn color_value(text: &str) -> Option<i32> {
     i32::from_str_radix(hex, 16).ok()
 }
 fn icon() -> Option<window::Icon> {
-    let mut rgba = vec![0u8; 32 * 32 * 4];
-    for y in 0..32usize {
-        for x in 0..32usize {
-            let inside = (4..28).contains(&x)
-                || (4..28).contains(&y)
-                || ((x as i32 - 16).pow(2) + (y as i32 - 16).pow(2) < 220);
-            if !inside {
-                continue;
-            }
-            let line = ((x == 9 || x == 10) && (8..25).contains(&y))
-                || ((x == 16 || x == 17) && (6..27).contains(&y))
-                || ((x == 23 || x == 24) && (8..25).contains(&y));
-            let knob = ((7..13).contains(&x) && (12..16).contains(&y))
-                || ((14..20).contains(&x) && (19..23).contains(&y))
-                || ((21..27).contains(&x) && (9..13).contains(&y));
-            let color = if line || knob {
-                [145, 229, 196, 255]
-            } else {
-                [25, 40, 37, 255]
-            };
-            rgba[(y * 32 + x) * 4..(y * 32 + x + 1) * 4].copy_from_slice(&color);
-        }
+    // Use the same checked-in artwork as the executable/tray, not a second pixel drawing.
+    let decoder = png::Decoder::new(std::io::Cursor::new(include_bytes!(
+        "../../assets/NovaMix.png"
+    )));
+    let mut reader = decoder.read_info().ok()?;
+    let mut pixels = vec![0; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut pixels).ok()?;
+    if info.color_type != png::ColorType::Rgba {
+        return None;
     }
-    window::icon::from_rgba(rgba, 32, 32).ok()
+    pixels.truncate(info.buffer_size());
+    window::icon::from_rgba(pixels, info.width, info.height).ok()
 }
 fn save_screenshot(
     folder: &std::path::Path,
@@ -1349,10 +1777,29 @@ pub fn verify_engine(connection: &Connection) -> Result<(), String> {
         if !connection.diagnostics()?.starts_with("NovaMix") {
             return Err("Diagnostics unavailable.".into());
         }
+        for channel in 0..2 {
+            let mut profile = crate::equalizer::Profile::default();
+            profile.enabled = 1;
+            profile.choose(if channel == 0 { 6 } else { 8 });
+            profile.strength = 65;
+            connection.equalizer(channel, &profile)?;
+            if connection.state()?.equalizers[channel] != profile {
+                return Err("Equalizer IPC did not preserve the profile.".into());
+            }
+        }
+        if connection
+            .equalizer(2, &crate::equalizer::Profile::default())
+            .is_ok()
+        {
+            return Err("Invalid EQ channel accepted.".into());
+        }
         Ok(())
     })();
     // Restore the synthetic preview after verification, including failure cases.
     let _ = connection.action("enabled", 0);
+    for channel in 0..2 {
+        let _ = connection.equalizer(channel, &original.equalizers[channel]);
+    }
     for (name, value) in [
         ("route-pc", original.routes[0]),
         ("route-chat", original.routes[1]),

@@ -36,6 +36,7 @@
 #include "mix.hpp"
 #include "oled.hpp"
 #include "tray_status.hpp"
+#include "equalizer.hpp"
 using Microsoft::WRL::ComPtr;
 namespace fs=std::filesystem;
 constexpr UINT UPDATE=WM_APP+1,TRAY=WM_APP+2;
@@ -68,6 +69,7 @@ struct State {
  unsigned long long audioCommandRevision=0;bool gentleMix=true;int accent=0;ULONGLONG lastMixEvent=0;
  bool oledMix=true,oledHints=false,overlay=true,keyboardWanted=false,keyboardActive=false,keyboardRouting=false;unsigned long long osdSerial=0;
  trayStatus::BatterySettings trayBattery;
+ std::array<eq::Config,2> equalizers;
  std::wstring endpoint=L"Arctis Nova Pro Wireless",audioError,hidError,hidDetails,notice=L"Pronto. Premi Attiva per iniziare.";
  unsigned long long packets=0,mixPackets=0;
 };
@@ -280,6 +282,7 @@ public:
 
 #include "stream_audio.hpp"
 #include "stream_tests.hpp"
+#include "equalizer_tests.hpp"
 #include "keyboard_routing.hpp"
 
 bool writeReport(const fs::path& file,const State& s){
@@ -636,6 +639,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int show){
  int argc;LPWSTR* argv=CommandLineToArgvW(GetCommandLineW(),&argc);std::vector<std::wstring> args(argv,argv+argc);LocalFree(argv);
  if(std::find(args.begin(),args.end(),L"--desktop-self-test")!=args.end())return DesktopUi::selfTest();
  if(std::find(args.begin(),args.end(),L"--stream-self-test")!=args.end())return streamSelfTest();
+ if(std::find(args.begin(),args.end(),L"--equalizer-self-test")!=args.end())return equalizerSelfTest();
  if(std::find(args.begin(),args.end(),L"--keyboard-route-self-test")!=args.end())return keyboardRouting::selfTest();
  if(std::find(args.begin(),args.end(),L"--wheel-self-test")!=args.end())return wheelTest();
  if(std::find(args.begin(),args.end(),L"--self-test")!=args.end())return testCore();

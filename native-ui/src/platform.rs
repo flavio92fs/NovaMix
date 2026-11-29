@@ -7,8 +7,8 @@ use windows_sys::Win32::{
     System::Threading::{OpenProcess, WaitForSingleObject},
     UI::{
         Controls::Dialogs::{
-            CommDlgExtendedError, GetSaveFileNameW, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT,
-            OFN_PATHMUSTEXIST, OPENFILENAMEW,
+            CommDlgExtendedError, GetOpenFileNameW, GetSaveFileNameW, OFN_FILEMUSTEXIST,
+            OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW,
         },
         WindowsAndMessaging::{
             GWL_STYLE, GetWindowLongPtrW, MB_ICONERROR, MB_OK, MessageBoxW, SWP_FRAMECHANGED,
@@ -42,6 +42,83 @@ pub fn configure_window(window: &dyn iced::window::Window) -> bool {
         );
         GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_MAXIMIZEBOX as isize == 0
     }
+}
+
+fn equalizer_file(save: bool, english: bool) -> Result<Option<std::path::PathBuf>, String> {
+    let mut path = vec![0u16; 32768];
+    if save {
+        let name = wide("NovaMix-EQ.json");
+        path[..name.len()].copy_from_slice(&name);
+    }
+    let filter = wide("NovaMix equalizer (*.json)\0*.json\0\0");
+    let extension = wide("json");
+    let title = wide(match (save, english) {
+        (true, true) => "Export equalizer preset",
+        (false, true) => "Import equalizer preset",
+        (true, false) => "Esporta preset equalizzatore",
+        (false, false) => "Importa preset equalizzatore",
+    });
+    let mut dialog: OPENFILENAMEW = unsafe { std::mem::zeroed() };
+    dialog.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
+    dialog.lpstrFile = path.as_mut_ptr();
+    dialog.nMaxFile = path.len() as u32;
+    dialog.lpstrFilter = filter.as_ptr();
+    dialog.lpstrTitle = title.as_ptr();
+    dialog.lpstrDefExt = extension.as_ptr();
+    dialog.Flags = OFN_PATHMUSTEXIST
+        | OFN_NOCHANGEDIR
+        | if save {
+            OFN_OVERWRITEPROMPT
+        } else {
+            OFN_FILEMUSTEXIST
+        };
+    let selected = unsafe {
+        if save {
+            GetSaveFileNameW(&mut dialog)
+        } else {
+            GetOpenFileNameW(&mut dialog)
+        }
+    };
+    if selected == 0 {
+        return if unsafe { CommDlgExtendedError() } == 0 {
+            Ok(None)
+        } else {
+            Err("Could not open the file dialog.".into())
+        };
+    }
+    let end = path
+        .iter()
+        .position(|&c| c == 0)
+        .ok_or("Invalid preset path.")?;
+    Ok(Some(std::path::PathBuf::from(OsString::from_wide(
+        &path[..end],
+    ))))
+}
+pub fn import_equalizer(english: bool) -> Result<Option<crate::equalizer::PresetFile>, String> {
+    let Some(path) = equalizer_file(false, english)? else {
+        return Ok(None);
+    };
+    use std::io::Read;
+    let file = std::fs::File::open(path).map_err(|_| "Could not open the preset file.")?;
+    let mut data = String::new();
+    file.take(65537)
+        .read_to_string(&mut data)
+        .map_err(|_| "Could not read the preset file.")?;
+    crate::equalizer::PresetFile::parse(&data).map(Some)
+}
+pub fn export_equalizer(
+    english: bool,
+    preset: crate::equalizer::PresetFile,
+) -> Result<bool, String> {
+    if !preset.profile.valid() {
+        return Err("Invalid equalizer profile.".into());
+    }
+    let Some(path) = equalizer_file(true, english)? else {
+        return Ok(false);
+    };
+    let text = serde_json::to_string_pretty(&preset).map_err(|_| "Could not encode the preset.")?;
+    std::fs::write(path, text).map_err(|_| "Could not save the preset file.")?;
+    Ok(true)
 }
 
 fn wide(text: &str) -> Vec<u16> {

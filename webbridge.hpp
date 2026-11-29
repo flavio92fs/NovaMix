@@ -17,6 +17,11 @@ void savePreferences(const fs::path& filename=fs::path(exeDir())/L"streams.ini")
  auto add=[&](const wchar_t* name,int value){data+=name;data+=L"="+std::to_wstring(value);data.push_back(0);};
  add(L"accent",s.accent);add(L"gentleMix",s.gentleMix);add(L"overlay",s.overlay);add(L"keyboard",s.keyboardWanted);add(L"oled",s.oledHints);add(L"oledMix",s.oledMix);add(L"master",s.master);add(L"balance",mix::position(s.levels));
  add(L"language",s.english);
+ for(size_t i=0;i<s.equalizers.size();++i) {
+  auto encoded=eq::encode(s.equalizers[i]);
+  data+=(i==0 ? L"equalizerPc=" : L"equalizerChat=")+std::wstring(encoded.begin(),encoded.end());
+  data.push_back(0);
+ }
  add(L"batteryPercent",s.trayBattery.showPercent);
  add(L"batteryBackground",s.trayBattery.background);
  add(L"batteryFontSize",s.trayBattery.fontSize);
@@ -39,6 +44,12 @@ void savePreferences(const fs::path& filename=fs::path(exeDir())/L"streams.ini")
 void loadPreferences(const fs::path& filename=fs::path(exeDir())/L"streams.ini"){
  auto file=filename.wstring();
  shared.english=GetPrivateProfileIntW(L"NovaMix",L"language",shared.english,file.c_str())!=0;
+ for(size_t i=0;i<shared.equalizers.size();++i) {
+  wchar_t encoded[1024]{};
+  GetPrivateProfileStringW(L"NovaMix",i==0?L"equalizerPc":L"equalizerChat",L"",encoded,DWORD(std::size(encoded)),file.c_str());
+  eq::Config config;
+  eq::decode(utf8(encoded),config);shared.equalizers[i]=config;
+ }
  shared.accent=std::clamp((int)GetPrivateProfileIntW(L"NovaMix",L"accent",0,file.c_str()),0,2);
  shared.gentleMix=GetPrivateProfileIntW(L"NovaMix",L"gentleMix",1,file.c_str())!=0;
  shared.overlay=GetPrivateProfileIntW(L"NovaMix",L"overlay",1,file.c_str())!=0;
@@ -78,7 +89,7 @@ void loadPreferences(const fs::path& filename=fs::path(exeDir())/L"streams.ini")
 std::string stateJson(){
  std::lock_guard<std::mutex> lock(mutexState);
  const auto& s=shared;auto displayed=mix::volumeDisplay(s.physical,s.volumeControl,GetTickCount64());std::ostringstream j;
- j<<"{\"version\":\"0.21.0-alpha.3\",\"enabled\":"<<s.enabled<<",\"accent\":"<<s.accent<<",\"gentleMix\":"<<s.gentleMix<<",\"audio\":"<<s.audio<<",\"hid\":"<<s.hid<<",\"game\":"<<s.levels.pc<<",\"chat\":"<<s.levels.chat<<",\"balance\":"<<mix::position(s.levels)<<",\"baseGame\":"<<(s.baseLevels?s.baseLevels->pc:-1)<<",\"baseChat\":"<<(s.baseLevels?s.baseLevels->chat:-1)<<",\"master\":"<<s.master<<",\"physical\":"<<s.physical<<",\"physicalDisplay\":"<<displayed.percent<<",\"physicalPending\":"<<displayed.pending<<",\"mic\":"<<s.mic<<",\"battery\":"<<s.battery<<",\"chargerBattery\":"<<s.chargerBattery<<",\"charging\":"<<s.charging<<",\"overlay\":"<<s.overlay<<",\"keyboard\":"<<s.keyboardWanted<<",\"keyboardActive\":"<<s.keyboardActive<<",\"oled\":"<<s.oledHints<<",\"oledMix\":"<<s.oledMix<<",\"preview\":"<<preview<<",\"device\":"<<jsonText(s.endpoint)<<",\"notice\":"<<jsonText(s.notice)<<",\"error\":"<<jsonText(s.audioError)<<",\"hidError\":"<<jsonText(s.hidError)<<",\"syncError\":"<<jsonText(s.mixSyncError)<<",\"volumeSyncError\":"<<jsonText(s.volumeSyncError)<<"}";
+ j<<"{\"version\":\"0.21.0-alpha.4\",\"enabled\":"<<s.enabled<<",\"accent\":"<<s.accent<<",\"gentleMix\":"<<s.gentleMix<<",\"audio\":"<<s.audio<<",\"hid\":"<<s.hid<<",\"game\":"<<s.levels.pc<<",\"chat\":"<<s.levels.chat<<",\"balance\":"<<mix::position(s.levels)<<",\"baseGame\":"<<(s.baseLevels?s.baseLevels->pc:-1)<<",\"baseChat\":"<<(s.baseLevels?s.baseLevels->chat:-1)<<",\"master\":"<<s.master<<",\"physical\":"<<s.physical<<",\"physicalDisplay\":"<<displayed.percent<<",\"physicalPending\":"<<displayed.pending<<",\"mic\":"<<s.mic<<",\"battery\":"<<s.battery<<",\"chargerBattery\":"<<s.chargerBattery<<",\"charging\":"<<s.charging<<",\"overlay\":"<<s.overlay<<",\"keyboard\":"<<s.keyboardWanted<<",\"keyboardActive\":"<<s.keyboardActive<<",\"oled\":"<<s.oledHints<<",\"oledMix\":"<<s.oledMix<<",\"preview\":"<<preview<<",\"device\":"<<jsonText(s.endpoint)<<",\"notice\":"<<jsonText(s.notice)<<",\"error\":"<<jsonText(s.audioError)<<",\"hidError\":"<<jsonText(s.hidError)<<",\"syncError\":"<<jsonText(s.mixSyncError)<<",\"volumeSyncError\":"<<jsonText(s.volumeSyncError)<<"}";
  j.seekp(-1, std::ios_base::end);
  j << ",\"language\":" << s.english << ",\"batteryPercent\":" << s.trayBattery.showPercent
    << ",\"batteryBackground\":" << s.trayBattery.background
@@ -106,7 +117,8 @@ std::string stateJson(){
   first = false;
   j << "{\"number\":" << device.number << ",\"name\":" << jsonText(device.name) << '}';
  }
- j << "]}";
+ j << "],\"equalizers\":[";
+ eq::json(j,s.equalizers[0]);j<<',';eq::json(j,s.equalizers[1]);j<<"]}";
  return j.str();
 }
 struct HttpResponse {int code=200;std::string type="application/json; charset=utf-8",body;};
@@ -118,7 +130,14 @@ class WebUi {
  std::string asset(const wchar_t* filename){std::ifstream f(fs::path(exeDir())/L"ui"/filename,std::ios::binary);return {std::istreambuf_iterator<char>(f),{}};}
  HttpResponse action(const std::string& query){
   auto divider=query.find('&');if(divider==std::string::npos||query.rfind("name=",0)!=0||query.compare(divider+1,6,"value=")!=0)return {400,"text/plain","Richiesta non valida"};
-  std::string name=query.substr(5,divider-5),value=query.substr(divider+7);int n=0;if(!integer(value,n))return {400,"text/plain","Valore non valido"};
+  std::string name=query.substr(5,divider-5),value=query.substr(divider+7);
+  if(name=="eq-pc-profile" || name=="eq-chat-profile") {
+   eq::Config config;
+   if(!eq::decode(value,config))return {400,"text/plain","Invalid equalizer profile."};
+   {std::lock_guard<std::mutex> lock(mutexState);shared.equalizers[name=="eq-pc-profile"?0:1]=config;}
+   preferencesDirty=true;wakeAudio();notify();return {202,"application/json","{}"};
+  }
+  int n=0;if(!integer(value,n))return {400,"text/plain","Valore non valido"};
   int route = name == "route-pc" ? 0 : name == "route-chat" ? 1 : name == "route-out" ? 2 : -1;
   if (route >= 0) {
    {
@@ -214,7 +233,7 @@ public:
    const auto s = snapshot();
    auto label = [&s](const wchar_t* italian, const wchar_t* english) { return s.english ? english : italian; };
    std::wostringstream f;
-   f << L"NovaMix 0.21.0-alpha.3\nAudio: " << s.audio << L"\n" << s.audioError
+   f << L"NovaMix 0.21.0-alpha.4\nAudio: " << s.audio << L"\n" << s.audioError
      << label(L"\nTastiera volume: opzione/percorso/attiva: ",L"\nKeyboard volume: preference/route/active: ")
      << s.keyboardWanted << L"/" << s.keyboardRouting << L"/" << s.keyboardActive
      << L"\nHID: " << s.hid << L"\n" << s.hidError
@@ -287,12 +306,21 @@ public:
   expect(route("batteryBands",4055).code == 202);
   expect(route("batteryBands",4040).code == 400 && route("batteryBands",5540).code == 400);
   auto settings = fs::path(exeDir()) / L"test-routes.ini";
+  eq::Config curve;curve.enabled=1;curve.preset=0;curve.bands[5]={1200,35,140,0};
+  auto equalizerRequest=[&](const std::string& profile){return req("POST","/api/action?name=eq-pc-profile&value="+profile,"X-NovaMix-Token: "+token+"\r\n");};
+  expect(equalizerRequest(eq::encode(curve)).code==202 && shared.equalizers[0]==curve && shared.equalizers[1]==eq::Config{});
+  expect(equalizerRequest(eq::encode(curve)+",1").code==400 && shared.equalizers[0]==curve);
+  auto invalidCurve=curve;invalidCurve.bands[0].q=0;
+  expect(equalizerRequest(eq::encode(invalidCurve)).code==400 && shared.equalizers[0]==curve);
+  expect(stateJson().find("\"equalizers\":[")!=std::string::npos);
   savePreferences(settings);
+  shared.equalizers={};
   const bool savedEnglish = shared.english;
   shared.english = !savedEnglish;
   shared.trayBattery = {};
   expect(route("route-pc",0).code == 202 && !streamSetup.ready());
   loadPreferences(settings);
+  expect(shared.equalizers[0]==curve && shared.equalizers[1]==eq::Config{});
   expect(shared.english == savedEnglish);
   expect(shared.trayBattery.showPercent && shared.trayBattery.notify &&
          !shared.trayBattery.background && shared.trayBattery.fontSize == 10 && shared.trayBattery.backgroundSize == 14 &&
@@ -305,6 +333,7 @@ public:
   const auto legacy = fs::path(exeDir()) / L"test-legacy.ini";
   WritePrivateProfileStringW(L"NovaMix", L"batteryPercent", L"1", legacy.c_str());
   loadPreferences(legacy);
+  expect(shared.equalizers[0]==eq::Config{} && shared.equalizers[1]==eq::Config{});
   expect(shared.trayBattery.showPercent && shared.trayBattery.background && shared.trayBattery.fontSize == 12 &&
          shared.trayBattery.backgroundSize == 16);
   DeleteFileW(legacy.c_str());

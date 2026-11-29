@@ -1,0 +1,10 @@
+[
+  {"id":1,"it":"Neutro","en":"Flat","helpIt":"Il suono originale, senza correzioni.","helpEn":"The original sound, without adjustments.","gains":[0,0,0,0,0,0,0,0,0,0]},
+  {"id":2,"it":"Musica","en":"Music","helpIt":"Bassi morbidi e un po’ di brillantezza.","helpEn":"Gentle bass warmth and a little brightness.","gains":[15,25,15,0,-5,0,5,10,15,5]},
+  {"id":3,"it":"Cinema","en":"Cinema","helpIt":"Più corpo agli effetti, con dialoghi presenti.","helpEn":"Fuller effects with clear dialogue.","gains":[30,30,15,-5,-10,0,15,15,5,0]},
+  {"id":4,"it":"Bassi","en":"Bass","helpIt":"Enfasi sulle frequenze basse.","helpEn":"Emphasis on low frequencies.","gains":[35,40,25,10,0,0,0,0,0,0]},
+  {"id":5,"it":"Dialoghi","en":"Dialogue","helpIt":"Meno rimbombo, più presenza della voce.","helpEn":"Less rumble and more vocal presence.","gains":[-35,-30,-15,-10,0,10,25,20,0,-10]},
+  {"id":6,"it":"FPS","en":"FPS","helpIt":"Riduce i bassi e mette in evidenza i dettagli. Da adattare al gioco.","helpEn":"Reduced bass and more detail. Adjust to suit the game.","gains":[-35,-30,-20,-10,0,10,25,30,10,-5]},
+  {"id":7,"it":"Voce naturale","en":"Natural voice","helpIt":"Una correzione delicata per le voci che ascolti in chat.","helpEn":"A gentle adjustment for the voices you hear in chat.","gains":[-25,-20,-10,0,0,5,10,5,-5,-10]},
+  {"id":8,"it":"Voce più chiara","en":"Clear voice","helpIt":"Meno frequenze basse, più intelligibilità in chat.","helpEn":"Less low-frequency energy and clearer chat speech.","gains":[-50,-40,-20,-10,0,10,30,20,-5,-15]}
+]

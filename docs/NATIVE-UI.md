@@ -1,6 +1,8 @@
 # Native Iced interface preview
 
-Version: **0.21.0-alpha.3**, Windows 11 x64.
+Version: **0.21.0-alpha.4**, Windows 11 x64.
+
+Alpha.4 adds device-independent PC/Chat parametric EQ and centred application/tray artwork. The verified installer is 5,910,016 bytes. An isolated GPU preview used about 142 MiB working set; these are local measurements, not hardware-independent guarantees. The offline DSP check processed ten seconds of stereo PC plus stereo Chat with all ten bands enabled in about 32 ms total CPU time. This excludes capture/render and is not an end-to-end latency measurement. Installer update/repair/rollback preserved routes, tray/keyboard settings and saved equalizer profiles; the embedded vendor driver ZIP stayed identical.
 
 This is the first stage of NovaMix's Rust migration: a real native desktop panel connected to the existing C++ engine. It is not a complete Rust rewrite of the audio/HID engine. The native installer does not contain Electron, Chromium, Node.js, a JavaScript frontend or WebView2. Iced uses wgpu/Direct3D 12 acceleration and falls back to Tiny Skia if GPU initialization is unavailable. Release builds optimize for execution speed.
 
@@ -8,6 +10,7 @@ Wheel notches animate inside the scroll widget without rebuilding the entire app
 
 ## Included controls
 
+- Independent PC/Chat ten-band EQ, eight original presets, intensity, bypass, gain compensation, vector graph and advanced controls; validated JSON profile import/export. See [EQ documentation](EQUALIZER.md).
 - ChatMix slider, center and 1% fine adjustment.
 - Physical headset volume and combined software mix volume.
 - Live hardware microphone mute, headset battery and charger-slot battery.

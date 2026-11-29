@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod app;
+mod eq_graph;
+mod equalizer;
 mod platform;
 mod protocol;
 mod scroll_bench;
@@ -26,7 +28,7 @@ fn run() -> Result<(), String> {
                 .ok_or("Missing engine connection")?,
         );
         if let Some(path) = launch.result {
-            let report=match &result {Ok(())=>"PASS: native client applied mixer, hardware volume, language, settings, routes and diagnostics through the preview engine.".to_owned(),Err(error)=>format!("FAIL: {error}")};
+            let report=match &result {Ok(())=>"PASS: native client applied mixer, equalizers, hardware volume, language, settings, routes and diagnostics through the preview engine.".to_owned(),Err(error)=>format!("FAIL: {error}")};
             std::fs::write(path, report).map_err(|_| "Could not write verification result.")?;
         }
         return result;

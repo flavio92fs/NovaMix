@@ -54,8 +54,16 @@ impl Connection {
     }
 
     pub fn state(&self) -> Result<State, String> {
-        serde_json::from_str(&self.request("GET", "/api/state")?)
-            .map_err(|_| "Invalid response from the NovaMix engine.".to_owned())
+        let state: State = serde_json::from_str(&self.request("GET", "/api/state")?)
+            .map_err(|_| "Invalid response from the NovaMix engine.".to_owned())?;
+        if !state
+            .equalizers
+            .iter()
+            .all(crate::equalizer::Profile::valid)
+        {
+            return Err("Invalid engine equalizer state.".into());
+        }
+        Ok(state)
     }
 
     pub fn action(&self, name: &str, value: i32) -> Result<(), String> {
@@ -69,6 +77,25 @@ impl Connection {
 
     pub fn diagnostics(&self) -> Result<String, String> {
         self.request("GET", "/api/diagnostics")
+    }
+
+    pub fn equalizer(
+        &self,
+        channel: usize,
+        profile: &crate::equalizer::Profile,
+    ) -> Result<(), String> {
+        if channel > 1 || !profile.valid() {
+            return Err("Invalid equalizer profile.".into());
+        }
+        self.request(
+            "POST",
+            &format!(
+                "/api/action?name={}&value={}",
+                crate::equalizer::ACTIONS[channel],
+                profile.wire()
+            ),
+        )
+        .map(|_| ())
     }
 
     fn request(&self, method: &str, path: &str) -> Result<String, String> {
@@ -161,6 +188,7 @@ impl std::fmt::Display for Device {
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct State {
+    pub equalizers: [crate::equalizer::Profile; 2],
     pub version: String,
     pub enabled: i32,
     pub running_requested: i32,
@@ -212,6 +240,7 @@ pub struct State {
 impl Default for State {
     fn default() -> Self {
         Self {
+            equalizers: std::array::from_fn(|_| crate::equalizer::Profile::default()),
             version: String::new(),
             enabled: 0,
             running_requested: 0,

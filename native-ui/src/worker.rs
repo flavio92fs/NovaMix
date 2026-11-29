@@ -21,6 +21,7 @@ pub enum Event {
 struct Command {
     name: &'static str,
     value: i32,
+    profile: Option<crate::equalizer::Profile>,
     revision: u64,
 }
 #[derive(Default)]
@@ -110,7 +111,12 @@ impl Worker {
                     let modified = !commands.is_empty();
                     for command in commands {
                         revision = command.revision;
-                        if let Err(error) = connection.action(command.name, command.value) {
+                        let result = if let Some(profile) = &command.profile {
+                            connection.equalizer(command.value as usize, profile)
+                        } else {
+                            connection.action(command.name, command.value)
+                        };
+                        if let Err(error) = result {
                             push(&background, Event::Error(error));
                         }
                     }
@@ -157,6 +163,7 @@ impl Worker {
                 *last = Command {
                     name,
                     value,
+                    profile: None,
                     revision,
                 };
                 self.shared.1.notify_one();
@@ -169,8 +176,37 @@ impl Worker {
         state.commands.push_back(Command {
             name,
             value,
+            profile: None,
             revision,
         });
+        self.shared.1.notify_one();
+        true
+    }
+    pub fn equalizer(
+        &self,
+        channel: usize,
+        profile: crate::equalizer::Profile,
+        revision: u64,
+    ) -> bool {
+        if channel > 1 || !profile.valid() {
+            return false;
+        }
+        let mut state = self.shared.0.lock().unwrap();
+        let name = crate::equalizer::ACTIONS[channel];
+        let command = Command {
+            name,
+            value: channel as i32,
+            profile: Some(profile),
+            revision,
+        };
+        if state.commands.back().is_some_and(|last| last.name == name) {
+            *state.commands.back_mut().unwrap() = command;
+        } else {
+            if state.commands.len() >= 96 {
+                return false;
+            }
+            state.commands.push_back(command);
+        }
         self.shared.1.notify_one();
         true
     }
@@ -235,5 +271,28 @@ mod tests {
             ["balance", "enabled", "balance"]
         );
         assert_eq!(state.commands.back().unwrap().revision, 1002);
+    }
+    #[test]
+    fn equalizer_profiles_are_atomic_and_keep_channel_and_stop_order() {
+        let worker = Worker::empty();
+        for revision in 1..1000 {
+            let mut profile = crate::equalizer::Profile::default();
+            profile.strength = (revision % 101) as i32;
+            assert!(worker.equalizer(0, profile, revision));
+        }
+        assert_eq!(worker.shared.0.lock().unwrap().commands.len(), 1);
+        worker.equalizer(1, crate::equalizer::Profile::default(), 1000);
+        worker.send("enabled", 0, 1001);
+        worker.equalizer(0, crate::equalizer::Profile::default(), 1002);
+        let shared = worker.shared.0.lock().unwrap();
+        assert_eq!(
+            shared.commands.iter().map(|c| c.name).collect::<Vec<_>>(),
+            [
+                "eq-pc-profile",
+                "eq-chat-profile",
+                "enabled",
+                "eq-pc-profile"
+            ]
+        );
     }
 }

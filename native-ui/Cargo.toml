@@ -1,6 +1,6 @@
 [package]
 name = "novamix-native-ui"
-version = "0.21.0-alpha.3"
+version = "0.21.0-alpha.4"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT"
@@ -12,7 +12,7 @@ name = "NovaMixUi"
 path = "src/main.rs"
 
 [dependencies]
-iced = { version = "=0.14.0", default-features = false, features = ["tiny-skia", "tokio", "advanced"] }
+iced = { version = "=0.14.0", default-features = false, features = ["tiny-skia", "tokio", "advanced", "canvas"] }
 wgpu = { version = "27", optional = true, default-features = false, features = ["std", "wgsl", "dx12"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
