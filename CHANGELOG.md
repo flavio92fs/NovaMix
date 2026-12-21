@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.21.0-alpha.5 — Windows startup setting
+
+- Restore **Settings > Startup > Start with Windows** in the native interface.
+- Register the current NovaMix executable for the current user, starting in the system tray at sign-in.
+- Read back the registered state and report failures; startup is enabled only when the user chooses it.
+- Keep demo and preview startup controls isolated from the real Windows startup entry.
+
 ## 0.21.0-alpha.4 — independent PC/Chat equalizers
 
 - Adds a ten-band stereo parametric equalizer to each stream, independent of the headset model and active while the panel is closed.

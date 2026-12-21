@@ -630,6 +630,9 @@ impl App {
         if !self.connected {
             return;
         }
+        if name == "autostart" && self.state.autostart_supported == 0 {
+            return;
+        }
         if name.starts_with("route-")
             && (self.state.enabled != 0 || self.state.running_requested != 0)
         {
@@ -1443,8 +1446,26 @@ impl App {
             .on_press_maybe((!self.reporting && self.connected).then_some(Message::Diagnostics))
         ]
         .align_y(Alignment::Center);
+        let mut startup = column![
+            text(self.t("Avvio", "Startup")).size(17),
+            self.toggle(
+                self.t("Avvia con Windows", "Start with Windows"),
+                self.t(
+                    "Avvia NovaMix in background vicino all'orologio quando accedi a Windows.",
+                    "Start NovaMix in the system tray when you sign in to Windows."
+                ),
+                "autostart",
+                s.autostart,
+                s.autostart_supported != 0
+            )
+        ]
+        .spacing(12);
+        if !s.autostart_error.is_empty() {
+            startup = startup.push(text(&s.autostart_error).size(12).color(MUTED));
+        }
         column![
             text(self.t("Fallo tuo.", "Make it yours.")).size(22),
+            card(startup),
             card(language_row),
             card(accents),
             card(controls),
@@ -1717,6 +1738,8 @@ pub fn verify_engine(connection: &Connection) -> Result<(), String> {
             ("physical", 42),
             ("language", 1),
             ("language", 0),
+            ("autostart", 1),
+            ("autostart", 0),
             ("accent", 2),
             ("gentleMix", 0),
             ("overlay", 0),
@@ -1741,6 +1764,7 @@ pub fn verify_engine(connection: &Connection) -> Result<(), String> {
                 "master" => state.master,
                 "physical" => state.physical,
                 "language" => state.language,
+                "autostart" => state.autostart,
                 "accent" => state.accent,
                 "gentleMix" => state.gentle_mix,
                 "overlay" => state.overlay,
@@ -1807,6 +1831,7 @@ pub fn verify_engine(connection: &Connection) -> Result<(), String> {
         ("balance", original.balance),
         ("master", original.master),
         ("physical", original.physical_display),
+        ("autostart", original.autostart),
         ("enabled", original.running_requested),
     ] {
         let _ = connection.action(name, value);

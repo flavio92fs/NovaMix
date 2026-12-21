@@ -87,11 +87,15 @@ void loadPreferences(const fs::path& filename=fs::path(exeDir())/L"streams.ini")
  }
 }
 std::string stateJson(){
+ auto startup=preview?autostart::Status{}:autostart::read(autostart::executable());
  std::lock_guard<std::mutex> lock(mutexState);
  const auto& s=shared;auto displayed=mix::volumeDisplay(s.physical,s.volumeControl,GetTickCount64());std::ostringstream j;
- j<<"{\"version\":\"0.21.0-alpha.4\",\"enabled\":"<<s.enabled<<",\"accent\":"<<s.accent<<",\"gentleMix\":"<<s.gentleMix<<",\"audio\":"<<s.audio<<",\"hid\":"<<s.hid<<",\"game\":"<<s.levels.pc<<",\"chat\":"<<s.levels.chat<<",\"balance\":"<<mix::position(s.levels)<<",\"baseGame\":"<<(s.baseLevels?s.baseLevels->pc:-1)<<",\"baseChat\":"<<(s.baseLevels?s.baseLevels->chat:-1)<<",\"master\":"<<s.master<<",\"physical\":"<<s.physical<<",\"physicalDisplay\":"<<displayed.percent<<",\"physicalPending\":"<<displayed.pending<<",\"mic\":"<<s.mic<<",\"battery\":"<<s.battery<<",\"chargerBattery\":"<<s.chargerBattery<<",\"charging\":"<<s.charging<<",\"overlay\":"<<s.overlay<<",\"keyboard\":"<<s.keyboardWanted<<",\"keyboardActive\":"<<s.keyboardActive<<",\"oled\":"<<s.oledHints<<",\"oledMix\":"<<s.oledMix<<",\"preview\":"<<preview<<",\"device\":"<<jsonText(s.endpoint)<<",\"notice\":"<<jsonText(s.notice)<<",\"error\":"<<jsonText(s.audioError)<<",\"hidError\":"<<jsonText(s.hidError)<<",\"syncError\":"<<jsonText(s.mixSyncError)<<",\"volumeSyncError\":"<<jsonText(s.volumeSyncError)<<"}";
+ j<<"{\"version\":\"0.21.0-alpha.5\",\"enabled\":"<<s.enabled<<",\"accent\":"<<s.accent<<",\"gentleMix\":"<<s.gentleMix<<",\"audio\":"<<s.audio<<",\"hid\":"<<s.hid<<",\"game\":"<<s.levels.pc<<",\"chat\":"<<s.levels.chat<<",\"balance\":"<<mix::position(s.levels)<<",\"baseGame\":"<<(s.baseLevels?s.baseLevels->pc:-1)<<",\"baseChat\":"<<(s.baseLevels?s.baseLevels->chat:-1)<<",\"master\":"<<s.master<<",\"physical\":"<<s.physical<<",\"physicalDisplay\":"<<displayed.percent<<",\"physicalPending\":"<<displayed.pending<<",\"mic\":"<<s.mic<<",\"battery\":"<<s.battery<<",\"chargerBattery\":"<<s.chargerBattery<<",\"charging\":"<<s.charging<<",\"overlay\":"<<s.overlay<<",\"keyboard\":"<<s.keyboardWanted<<",\"keyboardActive\":"<<s.keyboardActive<<",\"oled\":"<<s.oledHints<<",\"oledMix\":"<<s.oledMix<<",\"preview\":"<<preview<<",\"device\":"<<jsonText(s.endpoint)<<",\"notice\":"<<jsonText(s.notice)<<",\"error\":"<<jsonText(s.audioError)<<",\"hidError\":"<<jsonText(s.hidError)<<",\"syncError\":"<<jsonText(s.mixSyncError)<<",\"volumeSyncError\":"<<jsonText(s.volumeSyncError)<<"}";
  j.seekp(-1, std::ios_base::end);
- j << ",\"language\":" << s.english << ",\"batteryPercent\":" << s.trayBattery.showPercent
+ j << ",\"autostart\":" << (preview?s.autoStart:startup.enabled) << ",\"autostartSupported\":1,\"autostartError\":"
+   << jsonText(startup.error!=ERROR_SUCCESS?(s.english?L"Could not read Windows startup settings: ":L"Impossibile leggere l'avvio di Windows: ")+errorText(HRESULT_FROM_WIN32(startup.error)):
+       startup.otherCopy?(s.english?L"Enable this option to update a previous startup entry to this copy.":L"Attiva l'opzione per aggiornare un avvio precedente a questa copia."):L"")
+   << ",\"language\":" << s.english << ",\"batteryPercent\":" << s.trayBattery.showPercent
    << ",\"batteryBackground\":" << s.trayBattery.background
    << ",\"batteryFontSize\":" << s.trayBattery.fontSize
    << ",\"batteryBackgroundSize\":" << s.trayBattery.backgroundSize
@@ -153,7 +157,7 @@ class WebUi {
    wakeAudio();
    return {202,"application/json","{}"};
   }
-  bool flag=name=="language"||name=="gentleMix"||name=="enabled"||name=="overlay"||name=="keyboard"||name=="oled"||name=="oledMix"||name=="quit"||
+  bool flag=name=="autostart"||name=="language"||name=="gentleMix"||name=="enabled"||name=="overlay"||name=="keyboard"||name=="oled"||name=="oledMix"||name=="quit"||
    name=="batteryPercent"||name=="batteryNotify"||name=="batteryBackground";
   bool color=name=="batteryLow"||name=="batteryMedium"||name=="batteryNormal";
   bool range=name=="accent"?(n>=0&&n<=2):name=="balance"?(n>=-100&&n<=100):(n>=0&&n<=100);
@@ -162,6 +166,14 @@ class WebUi {
   if (name=="batteryFontSize"||name=="batteryBackgroundSize") range=n>=8&&n<=16;
   if (name=="batteryBands") range=trayStatus::BatterySettings::validLimits(n/100,n%100);
   if(flag?(n!=0&&n!=1):!range)return {400,"text/plain","Valore fuori intervallo"};
+  if(name=="autostart"){
+   if(preview){std::lock_guard<std::mutex> lock(mutexState);shared.autoStart=n!=0;}
+   else {
+    auto error=autostart::set(n!=0,autostart::executable());
+    if(error!=ERROR_SUCCESS)return {409,"text/plain",utf8((snapshot().english?L"Could not update Windows startup: ":L"Impossibile aggiornare l'avvio di Windows: ")+errorText(HRESULT_FROM_WIN32(error)))};
+   }
+   notify();return {202,"application/json","{}"};
+  }
   if(name=="quit"){PostMessageW(windowH,EXIT_APP,0,0);return {200,"application/json","{\"ok\":true}"};}
   else {
    std::lock_guard<std::mutex> lock(mutexState);
@@ -233,7 +245,7 @@ public:
    const auto s = snapshot();
    auto label = [&s](const wchar_t* italian, const wchar_t* english) { return s.english ? english : italian; };
    std::wostringstream f;
-   f << L"NovaMix 0.21.0-alpha.4\nAudio: " << s.audio << L"\n" << s.audioError
+   f << L"NovaMix 0.21.0-alpha.5\nAudio: " << s.audio << L"\n" << s.audioError
      << label(L"\nTastiera volume: opzione/percorso/attiva: ",L"\nKeyboard volume: preference/route/active: ")
      << s.keyboardWanted << L"/" << s.keyboardRouting << L"/" << s.keyboardActive
      << L"\nHID: " << s.hid << L"\n" << s.hidError
@@ -286,6 +298,12 @@ public:
    return req("POST", "/api/action?name=" + name + "&value=" + std::to_string(value),
               "X-NovaMix-Token: " + token + "\r\n");
   };
+  {
+   struct PreviewGuard{bool previous;~PreviewGuard(){preview=previous;}} guard{preview};preview=true;
+   expect(route("autostart",2).code==400);
+   expect(route("autostart",1).code==202&&snapshot().autoStart&&stateJson().find("\"autostart\":1")!=std::string::npos);
+   expect(route("autostart",0).code==202&&!snapshot().autoStart);
+  }
   expect(route("enabled",1).code == 409);
   expect(route("route-pc",1).code == 202 && route("route-chat",2).code == 202);
   expect(route("route-out",9).code == 404 && route("route-out",1).code == 202);

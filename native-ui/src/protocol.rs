@@ -188,6 +188,9 @@ impl std::fmt::Display for Device {
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct State {
+    pub autostart: i32,
+    pub autostart_supported: i32,
+    pub autostart_error: String,
     pub equalizers: [crate::equalizer::Profile; 2],
     pub version: String,
     pub enabled: i32,
@@ -241,6 +244,9 @@ impl Default for State {
     fn default() -> Self {
         Self {
             equalizers: std::array::from_fn(|_| crate::equalizer::Profile::default()),
+            autostart: 0,
+            autostart_supported: 0,
+            autostart_error: String::new(),
             version: String::new(),
             enabled: 0,
             running_requested: 0,
@@ -294,7 +300,8 @@ impl Default for State {
 impl State {
     pub fn demo() -> Self {
         Self {
-            version: "0.20.12".into(),
+            version: env!("CARGO_PKG_VERSION").into(),
+            autostart_supported: 1,
             enabled: 1,
             running_requested: 1,
             audio: 1,
@@ -332,6 +339,7 @@ impl State {
     }
     pub fn apply(&mut self, name: &str, value: i32) {
         match name {
+            "autostart" => self.autostart = value,
             "balance" => {
                 self.balance = value;
                 self.game = 100 - value.max(0);

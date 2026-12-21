@@ -2,13 +2,13 @@
 
 NovaMix is an open-source two-stream audio mixer and parametric equalizer for Windows. Balance PC audio and chat apps, play the mix through headphones or speakers, and keep each app’s own Windows volume where you set it. Optional **SteelSeries Arctis Nova Pro Wireless** integration adds headset-wheel control, battery/microphone status and the base OLED display. Hardware controls for other headset models are not implemented yet.
 
-**Native UI preview — 0.21.0-alpha.4:** This branch replaces the Electron panel with a Rust/Iced interface. The native installer contains no Electron, Chromium, Node.js or WebView2 runtime. The tested C++ audio/HID engine is retained for this first migration stage. See [native UI notes](docs/NATIVE-UI.md) for scope, builds and verification.
+**Native UI preview — 0.21.0-alpha.5:** This branch replaces the Electron panel with a Rust/Iced interface. The native installer contains no Electron, Chromium, Node.js or WebView2 runtime. The tested C++ audio/HID engine is retained for this first migration stage. See [native UI notes](docs/NATIVE-UI.md) for scope, builds and verification.
 
 ![NovaMix mixer in English, shown with demo data](docs/mixer.png)
 
 ## Download
 
-Download the **[native Iced preview installer for Windows x64](https://github.com/flavio92fs/NovaMix/releases/download/v0.21.0-alpha.4/NovaMix-Setup-x64.exe)** and its [SHA-256 checksum](https://github.com/flavio92fs/NovaMix/releases/download/v0.21.0-alpha.4/NovaMix-Setup-x64.exe.sha256). The [stable release](https://github.com/flavio92fs/NovaMix/releases/latest) remains available separately.
+Download the **[native Iced preview installer for Windows x64](https://github.com/flavio92fs/NovaMix/releases/download/v0.21.0-alpha.5/NovaMix-Setup-x64.exe)** and its [SHA-256 checksum](https://github.com/flavio92fs/NovaMix/releases/download/v0.21.0-alpha.5/NovaMix-Setup-x64.exe.sha256). The [stable release](https://github.com/flavio92fs/NovaMix/releases/latest) remains available separately.
 
 **Requirements:** Windows 11 x64 and two distinct Windows playback endpoints to use as input streams. Playback can use any compatible Windows output; a Nova base connected by USB is only needed for the Nova-specific hardware controls. The included wizard is designed for one standard VB-CABLE endpoint and an unused digital output, such as S/PDIF. If your PC has no usable spare digital output, supply another distinct virtual playback endpoint and choose it in **Streams**. The final playback output must be a third endpoint.
 
@@ -63,6 +63,10 @@ See [equalizer design and validation](docs/EQUALIZER.md) for DSP details and the
 - **Headset controls or battery missing:** Verify that the USB base is connected and that another utility is not taking control of it. Other Arctis models and unverified USB variants may have different hardware controls.
 - **Diagnostics:** Export a local report from **Settings**. Review device identifiers, endpoint names and USB traces before posting it publicly.
 - **Local connection:** The Iced panel talks to the native mixer at `127.0.0.1`. Windows assigns a free port on each launch and NovaMix passes the current address and a session token to the panel. Your router, LAN IP and GitHub URL are independent of this connection.
+
+## Start with Windows
+
+Open **Settings > Startup > Start with Windows**. NovaMix starts in the system tray when you sign in. The switch manages only NovaMix’s entry for the current Windows user, requires no administrator privileges, and reflects the registered executable. Toggle it off to remove automatic startup.
 
 ## Build from source
 

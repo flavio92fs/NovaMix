@@ -37,6 +37,7 @@
 #include "oled.hpp"
 #include "tray_status.hpp"
 #include "equalizer.hpp"
+#include "autostart.hpp"
 using Microsoft::WRL::ComPtr;
 namespace fs=std::filesystem;
 constexpr UINT UPDATE=WM_APP+1,TRAY=WM_APP+2;
@@ -61,7 +62,7 @@ void check(HRESULT hr,const wchar_t* action) {if(FAILED(hr))throw Failure{std::w
 std::wstring lower(std::wstring s){for(auto& c:s)c=(wchar_t)towlower(c);return s;}
 struct State {
  bool enabled=false,wantEnabled=false,hid=false,audio=false,fromHardware=false;
- bool diagnose=false, english=PRIMARYLANGID(GetUserDefaultUILanguage())!=LANG_ITALIAN;
+ bool diagnose=false, autoStart=false, english=PRIMARYLANGID(GetUserDefaultUILanguage())!=LANG_ITALIAN;
  int master=100,physical=-1,mic=-1,battery=-1,chargerBattery=-1,charging=-1,wantPhysical=-1,osdKind=0;mix::Levels levels;
  mix::VolumeControl volumeControl;
  std::optional<mix::Levels> wantMix,baseLevels;unsigned long long mixRevision=0,volumeRevision=0;
@@ -284,6 +285,7 @@ public:
 #include "stream_tests.hpp"
 #include "equalizer_tests.hpp"
 #include "keyboard_routing.hpp"
+#include "autostart_tests.hpp"
 
 bool writeReport(const fs::path& file,const State& s){
  std::wostringstream f;f<<L"NovaMix C++ 0.20 — diagnostica\n"<<L"Audio: "<<(s.audio?L"accessibile":L"non accessibile")<<L"\n"<<s.audioError<<L"\nHID: "<<(s.hid?L"accessibile":L"non accessibile")<<L"\n"<<s.hidError<<L"\nMix: PC "<<s.levels.pc<<L" Chat "<<s.levels.chat<<L"\nVolume cuffie: "<<s.physical<<L"\nMicrofono (1=muto, 0=attivo, -1=non disponibile): "<<s.mic<<L"\nPacchetti HID ricevuti: "<<s.packets<<L"\nEventi ChatMix interpretati: "<<s.mixPackets<<L"\n";
@@ -637,6 +639,8 @@ LRESULT CALLBACK coreProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int show){
  int argc;LPWSTR* argv=CommandLineToArgvW(GetCommandLineW(),&argc);std::vector<std::wstring> args(argv,argv+argc);LocalFree(argv);
+ const bool backgroundOnly=std::find(args.begin(),args.end(),L"--background")!=args.end();
+ if(std::find(args.begin(),args.end(),L"--autostart-self-test")!=args.end())return autostartSelfTest();
  if(std::find(args.begin(),args.end(),L"--desktop-self-test")!=args.end())return DesktopUi::selfTest();
  if(std::find(args.begin(),args.end(),L"--stream-self-test")!=args.end())return streamSelfTest();
  if(std::find(args.begin(),args.end(),L"--equalizer-self-test")!=args.end())return equalizerSelfTest();
@@ -697,7 +701,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int show){
   keyboardRouting::gate.publish(true,keyboardRouting::gate.epoch());
  } else if (!smoke) loadPreferences();
  std::wstring mutexName=(smoke||preview)?L"Local\\NovaMix.Cpp.Preview."+std::to_wstring(GetCurrentProcessId()):L"Local\\NovaMix.Cpp.Active";
- HANDLE singleton=CreateMutexW(nullptr,FALSE,mutexName.c_str());if(GetLastError()==ERROR_ALREADY_EXISTS){auto old=FindWindowW(L"NovaMixService",nullptr);DWORD_PTR running=0;bool same=old&&SendMessageTimeoutW(old,GET_VERSION,0,0,SMTO_ABORTIFHUNG,1000,&running)&&running==RELEASE;if(same)PostMessageW(old,OPEN_UI,0,0);else MessageBoxW(nullptr,L"E gia in esecuzione una versione diversa di NovaMix.\n\nChiudila dal menu vicino all\x0027orologio > Esci. Poi riapri questo eseguibile.\nLa nuova versione non e stata avviata.",L"NovaMix - aggiornamento",MB_OK|MB_ICONINFORMATION);CloseHandle(singleton);return 0;}
+ HANDLE singleton=CreateMutexW(nullptr,FALSE,mutexName.c_str());if(GetLastError()==ERROR_ALREADY_EXISTS){auto old=FindWindowW(L"NovaMixService",nullptr);DWORD_PTR running=0;bool same=old&&SendMessageTimeoutW(old,GET_VERSION,0,0,SMTO_ABORTIFHUNG,1000,&running)&&running==RELEASE;if(same){if(!backgroundOnly)PostMessageW(old,OPEN_UI,0,0);}else MessageBoxW(nullptr,L"E gia in esecuzione una versione diversa di NovaMix.\n\nChiudila dal menu vicino all\x0027orologio > Esci. Poi riapri questo eseguibile.\nLa nuova versione non e stata avviata.",L"NovaMix - aggiornamento",MB_OK|MB_ICONINFORMATION);CloseHandle(singleton);return 0;}
  HRESULT apartment=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);if(FAILED(apartment)){CloseHandle(singleton);return 1;} SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE_GDISCALED);
  INITCOMMONCONTROLSEX cc{sizeof(cc),ICC_BAR_CLASSES};InitCommonControlsEx(&cc);
  background=CreateSolidBrush(RGB(18,25,29));cardBrush=CreateSolidBrush(RGB(25,29,37));
@@ -714,7 +718,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int show){
  WebUi web;if(!web.start()){MessageBoxW(nullptr,L"Impossibile avviare l'interfaccia locale.",L"NovaMix",MB_OK);DestroyWindow(windowH);CloseHandle(audioWake);CloseHandle(stopEvent);CloseHandle(singleton);return 1;}
  openWebUi=[&web]{web.open();};if(preview)std::ofstream(fs::path(exeDir())/L"preview-url.txt")<<web.url();
  if(!preview&&!smoke)keyboardRouting::monitor.start();
- bool backgroundOnly=std::find(args.begin(),args.end(),L"--background")!=args.end();if(!backgroundOnly&&!smoke)PostMessageW(windowH,OPEN_UI,0,0);
+ if(!backgroundOnly&&!smoke)PostMessageW(windowH,OPEN_UI,0,0);
  std::thread thread,audioThread;if(!preview){thread=std::thread(worker);audioThread=std::thread(audioWorker);}else PostMessageW(windowH,UPDATE,0,0);MSG msg;while(GetMessageW(&msg,nullptr,0,0)>0){if(!IsDialogMessageW(windowH,&msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}}
  if(audioThread.joinable())audioThread.join();if(thread.joinable())thread.join();desktop.close();web.stop();keyboardRouting::monitor.stop();openWebUi={};if(osdH)DestroyWindow(osdH);CloseHandle(audioWake);CloseHandle(stopEvent);CloseHandle(singleton);DeleteObject(background);DeleteObject(cardBrush);DeleteObject(fontNormal);DeleteObject(fontSmall);DeleteObject(fontTitle);DeleteObject(fontNumber);CoUninitialize();
  if(smoke){bool pass=unchangedUpdatesSuppressed>=99;std::ofstream(fs::path(exeDir())/L"smoke-risultato.txt")<<(pass?"PASS":"FAIL")<<": native window created, message loop and worker exited; unchanged UI updates suppressed: "<<unchangedUpdatesSuppressed<<"\n";return pass?0:1;}

@@ -1,8 +1,10 @@
 # Native Iced interface preview
 
-Version: **0.21.0-alpha.4**, Windows 11 x64.
+Version: **0.21.0-alpha.5**, Windows 11 x64.
 
-Alpha.4 adds device-independent PC/Chat parametric EQ and centred application/tray artwork. The verified installer is 5,910,016 bytes. An isolated GPU preview used about 142 MiB working set; these are local measurements, not hardware-independent guarantees. The offline DSP check processed ten seconds of stereo PC plus stereo Chat with all ten bands enabled in about 32 ms total CPU time. This excludes capture/render and is not an end-to-end latency measurement. Installer update/repair/rollback preserved routes, tray/keyboard settings and saved equalizer profiles; the embedded vendor driver ZIP stayed identical.
+Alpha.5 restores **Settings > Startup > Start with Windows**, with background startup on Windows sign-in. The switch reads the current user’s registration and enabling it registers the current executable with `--background`. Startup actions in demo and preview modes are simulated.
+
+Alpha.4 added device-independent PC/Chat parametric EQ and centred application/tray artwork. The alpha.4 installer was 5,910,016 bytes. An isolated GPU preview used about 142 MiB working set; these are local measurements, not hardware-independent guarantees. The offline DSP check processed ten seconds of stereo PC plus stereo Chat with all ten bands enabled in about 32 ms total CPU time. This excludes capture/render and is not an end-to-end latency measurement. Installer update/repair/rollback preserved routes, tray/keyboard settings and saved equalizer profiles; the embedded vendor driver ZIP stayed identical.
 
 This is the first stage of NovaMix's Rust migration: a real native desktop panel connected to the existing C++ engine. It is not a complete Rust rewrite of the audio/HID engine. The native installer does not contain Electron, Chromium, Node.js, a JavaScript frontend or WebView2. Iced uses wgpu/Direct3D 12 acceleration and falls back to Tiny Skia if GPU initialization is unavailable. Release builds optimize for execution speed.
 
@@ -15,6 +17,7 @@ Wheel notches animate inside the scroll widget without rebuilding the entire app
 - Physical headset volume and combined software mix volume.
 - Live hardware microphone mute, headset battery and charger-slot battery.
 - PC/Chat/playback endpoint selection and input signal meters. Active routes are protected until playback is stopped.
+- Start with Windows, opening only the tray at sign-in; per-user registration without administrator access.
 - Italian/English and three accent colors.
 - Tray percentage/background, independent font and background sizes, three editable hex battery colors, both battery color thresholds and a notification threshold.
 - Keyboard volume, ChatMix curve, overlay, base display and microphone alert settings.
